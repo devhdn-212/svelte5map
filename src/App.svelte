@@ -7,6 +7,18 @@
   let searchQuery = $state<string>("");
   let isSearching = $state<boolean>(false);
 
+  // Saved locations state
+  type SavedLocation = {
+    id: number;
+    lat: number;
+    lng: number;
+    address: string;
+    timestamp: string;
+  };
+
+  let savedLocations = $state<SavedLocation[]>([]);
+  let showSaveSuccess = $state(false);
+
   // We need a local state for the input string to allow editing
   let coordInputString = $state("");
 
@@ -18,11 +30,6 @@
     if (c) {
       untrack(() => {
         const newString = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`;
-        // Only update if different (avoid cursor jumps if possible, though strict sync is fine here)
-        // We check untracked coordInputString to ensure we don't revert user typing
-        // Wait.. if user is typing, coords DOES NOT change. So this effect WON'T run.
-        // But if we simply read coordInputString in the previous code, it became a dependency.
-        // By untracking, we ensure this effect ONLY runs when 'coords' changes.
         if (coordInputString !== newString) {
           coordInputString = newString;
         }
@@ -60,9 +67,6 @@
 
   async function handleCoordinateInput(e: KeyboardEvent) {
     if (e.key === "Enter") {
-      // Robust parsing: split by any character that isn't a digit, minus sign, or decimal point.
-      // This handles spaces, commas, labels, etc.
-      // Filter Boolean ensures empty strings (from multiple delimiters) are removed.
       const parts = coordInputString.split(/[^0-9.\-]+/).filter(Boolean);
 
       if (parts.length >= 2) {
@@ -70,10 +74,7 @@
         const lng = parseFloat(parts[1]);
 
         if (!isNaN(lat) && !isNaN(lng)) {
-          // Provide immediate feedback
           address = "Locating...";
-
-          // Force update
           coords = { lat, lng };
           fetchAddress(lat, lng);
         } else {
@@ -103,6 +104,38 @@
     if (e.key === "Enter") {
       handleSearch();
     }
+  }
+
+  function saveLocation() {
+    if (!coords) {
+      alert("No location selected!");
+      return;
+    }
+
+    const newLoc: SavedLocation = {
+      id: Date.now(),
+      lat: coords.lat,
+      lng: coords.lng,
+      address: address || "Unknown Address",
+      timestamp: new Date().toLocaleTimeString(),
+    };
+
+    savedLocations = [newLoc, ...savedLocations];
+
+    // Simple feedback
+    showSaveSuccess = true;
+    setTimeout(() => (showSaveSuccess = false), 2000);
+  }
+
+  function restoreLocation(loc: SavedLocation) {
+    coords = { lat: loc.lat, lng: loc.lng };
+    address = loc.address;
+    // Map effect will handle the flyTo
+  }
+
+  function deleteLocation(e: Event, id: number) {
+    e.stopPropagation(); // Prevent triggering restore
+    savedLocations = savedLocations.filter((l) => l.id !== id);
   }
 </script>
 
@@ -137,9 +170,6 @@
         placeholder="Lat, Lng (Press Enter)"
         onkeydown={handleCoordinateInput}
       />
-      <small style="color: #718096; font-size: 0.75rem; margin-top: 0.25rem;"
-        >Type Lat, Lng and press Enter</small
-      >
     </div>
 
     <div class="input-group">
@@ -148,8 +178,50 @@
         readonly
         value={address}
         placeholder="Click on map to see address..."
-        rows="5"
+        rows="4"
       ></textarea>
+    </div>
+
+    <button class="save-btn" onclick={saveLocation} disabled={!coords}>
+      {showSaveSuccess ? "Saved!" : "Save Location"}
+    </button>
+
+    <div class="saved-list">
+      <div class="list-header">
+        <h2>Saved Locations</h2>
+        <span class="badge">{savedLocations.length}</span>
+      </div>
+
+      {#if savedLocations.length === 0}
+        <div class="empty-state">No saved locations yet.</div>
+      {:else}
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Address</th>
+                <th>Time</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each savedLocations as loc (loc.id)}
+                <tr onclick={() => restoreLocation(loc)} class="clickable-row">
+                  <td class="address-cell" title={loc.address}>{loc.address}</td
+                  >
+                  <td class="time-cell">{loc.timestamp}</td>
+                  <td>
+                    <button
+                      class="delete-btn"
+                      onclick={(e) => deleteLocation(e, loc.id)}>×</button
+                    >
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     </div>
 
     <div class="footer">
@@ -178,13 +250,13 @@
   }
 
   .sidebar {
-    width: 350px;
+    width: 380px; /* Widened slightly for table */
     background: #f8f9fa;
     border-right: 1px solid #e0e0e0;
     display: flex;
     flex-direction: column;
-    padding: 2rem;
-    gap: 1.5rem;
+    padding: 1.5rem;
+    gap: 1.25rem;
     box-shadow: 4px 0 24px rgba(0, 0, 0, 0.05);
     z-index: 2;
     overflow-y: auto;
@@ -198,14 +270,14 @@
 
   .header h1 {
     margin: 0;
-    font-size: 1.75rem;
+    font-size: 1.5rem;
     color: #1a1a1a;
   }
 
   .header p {
     margin: 0.25rem 0 0;
     color: #666;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
   }
 
   .input-group {
@@ -215,7 +287,7 @@
   }
 
   label {
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-weight: 600;
     color: #4a5568;
     text-transform: uppercase;
@@ -225,10 +297,10 @@
   input,
   textarea,
   button {
-    padding: 0.75rem;
-    font-size: 0.95rem;
+    padding: 0.6rem;
+    font-size: 0.9rem;
     border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    border-radius: 6px;
     background: white;
     box-sizing: border-box;
     font-family: inherit;
@@ -257,11 +329,10 @@
     font-weight: 600;
     cursor: pointer;
     border: none;
-    padding: 0 1.25rem;
   }
 
   button:hover:not(:disabled) {
-    background: #2b6cb0;
+    filter: brightness(1.1);
     transform: translateY(-1px);
   }
 
@@ -272,13 +343,26 @@
   button:disabled {
     background: #cbd5e0;
     cursor: not-allowed;
+    transform: none;
   }
 
   textarea {
     resize: none;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
     color: #2d3748;
     line-height: 1.5;
+  }
+
+  .save-btn {
+    width: 100%;
+    background: #38a169;
+    padding: 0.75rem;
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .save-btn:hover:not(:disabled) {
+    background: #2f855a;
   }
 
   .footer {
@@ -287,20 +371,128 @@
     padding-top: 1rem;
     text-align: center;
     color: #a0aec0;
+    font-size: 0.8rem;
   }
 
-  /* Responsive tweaks */
+  /* Table Styles */
+  .saved-list {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.5rem; /* inner padding */
+    display: flex;
+    flex-direction: column;
+    flex: 1; /* Take remaining space */
+    min-height: 200px;
+    overflow: hidden;
+  }
+
+  .list-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.5rem;
+    border-bottom: 1px solid #edf2f7;
+    margin-bottom: 0.5rem;
+  }
+
+  .list-header h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    color: #2d3748;
+  }
+
+  .badge {
+    background: #edf2f7;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: bold;
+    color: #4a5568;
+  }
+
+  .table-container {
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+  }
+
+  th {
+    text-align: left;
+    padding: 0.5rem;
+    color: #718096;
+    font-weight: 600;
+    font-size: 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
+    position: sticky;
+    top: 0;
+    background: white;
+  }
+
+  td {
+    padding: 0.5rem;
+    border-bottom: 1px solid #f7fafc;
+    color: #4a5568;
+  }
+
+  .clickable-row {
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .clickable-row:hover {
+    background: #ebf8ff;
+  }
+
+  .address-cell {
+    max-width: 120px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .time-cell {
+    white-space: nowrap;
+    color: #718096;
+    font-size: 0.75rem;
+  }
+
+  .delete-btn {
+    background: transparent;
+    color: #e53e3e;
+    padding: 0.25rem 0.5rem;
+    font-size: 1rem;
+    line-height: 1;
+    border-radius: 4px;
+  }
+
+  .delete-btn:hover {
+    background: #fff5f5;
+    color: #c53030;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 2rem;
+    color: #a0aec0;
+    font-size: 0.9rem;
+  }
+
   @media (max-width: 768px) {
     main {
       flex-direction: column;
     }
     .sidebar {
       width: 100%;
-      height: 40%;
-      box-sizing: border-box;
+      height: 50%;
     }
     .map-wrapper {
-      height: 60%;
+      height: 50%;
     }
   }
 </style>
